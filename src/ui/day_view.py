@@ -87,6 +87,7 @@ class DayView(QWidget):
         self.transcriber = transcriber
         self.recorder: Recorder | None = None
         self.current_date = ""
+        self.compact = False
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._update_rec_ui)
         self._rec_started = 0.0
@@ -111,9 +112,14 @@ class DayView(QWidget):
         self.date_label.setStyleSheet("font-size: 18px; font-weight: bold;")
         self.today_btn = QPushButton("今天")
         self.today_btn.clicked.connect(lambda: self.set_date(self._today()))
+        self.compact_btn = QPushButton("⇕ 紧凑")
+        self.compact_btn.setCheckable(True)
+        self.compact_btn.setToolTip("折叠成单行，保留录音和提示")
+        self.compact_btn.clicked.connect(self._toggle_compact)
         top.addWidget(self.date_label)
         top.addStretch()
         top.addWidget(self.today_btn)
+        top.addWidget(self.compact_btn)
         layout.addLayout(top)
 
         # 录音区
@@ -128,7 +134,8 @@ class DayView(QWidget):
         layout.addLayout(rec_row)
 
         # 记录列表
-        layout.addWidget(QLabel("当日记录："))
+        self.list_label = QLabel("当日记录：")
+        layout.addWidget(self.list_label)
         self.entry_list = QListWidget()
         self.entry_list.itemDoubleClicked.connect(self._on_edit)
         layout.addWidget(self.entry_list, 1)
@@ -149,7 +156,8 @@ class DayView(QWidget):
         layout.addLayout(ops)
 
         # 文字笔记区
-        layout.addWidget(QLabel("直接写文字笔记（可选）："))
+        self.note_label = QLabel("直接写文字笔记（可选）：")
+        layout.addWidget(self.note_label)
         note_row = QHBoxLayout()
         self.note_tags = QLineEdit()
         self.note_tags.setPlaceholderText("标签（可选）")
@@ -161,6 +169,22 @@ class DayView(QWidget):
         self.note_edit = QTextEdit()
         self.note_edit.setFixedHeight(90)
         layout.addWidget(self.note_edit)
+
+        # 紧凑模式时隐藏的控件
+        self._compact_hidden = [
+            self.list_label, self.entry_list, self.play_btn, self.edit_btn,
+            self.del_btn, self.summary_btn, self.note_label, self.note_tags,
+            self.save_note_btn, self.note_edit,
+        ]
+
+    def _toggle_compact(self) -> None:
+        self.compact = not self.compact
+        for w in self._compact_hidden:
+            w.setVisible(not self.compact)
+        self.compact_btn.setText("⇕ 展开" if self.compact else "⇕ 紧凑")
+        self.compact_btn.setToolTip(
+            "展开完整界面" if self.compact else "折叠成单行，保留录音和提示"
+        )
 
     # ---- 日期 ----
     @staticmethod
