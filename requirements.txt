@@ -1,0 +1,11 @@
+# 语音记事本依赖
+# UI
+PySide6>=6.6
+# 录音
+sounddevice>=0.4.6
+soundfile>=0.12.1
+numpy>=1.26
+# 语音转写（本地 Whisper）
+faster-whisper>=1.0.0
+# PyAV 需 <19：新版移除了 metadata_errors，会导致 faster-whisper 转写失败
+av>=11,<19

@@ -1,0 +1,16 @@
+# 数据与隐私
+data/
+
+# Python
+__pycache__/
+*.pyc
+.ruff_cache/
+
+# 安卓构建产物
+android/.gradle/
+android/.kotlin/
+android/app/build/
+
+# 临时文件
+*.log
+.DS_Store
