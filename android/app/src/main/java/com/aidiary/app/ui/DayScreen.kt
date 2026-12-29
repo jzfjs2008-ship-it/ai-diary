@@ -1,4 +1,4 @@
-package com.voicenotepad.app.ui
+package com.aidiary.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,7 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.voicenotepad.app.data.Entry
+import com.aidiary.app.data.Entry
 
 /** 当日面板：录音、文字录入、当日记录列表。 */
 @Composable
@@ -62,7 +62,7 @@ fun DayScreen(
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(
             value = text, onValueChange = { text = it },
-            label = { Text("文字笔记（可选）") },
+            label = { Text("文字日记（可选）") },
             modifier = Modifier.fillMaxWidth()
         )
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {

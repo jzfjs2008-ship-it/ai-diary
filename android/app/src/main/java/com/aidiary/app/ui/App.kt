@@ -1,4 +1,4 @@
-package com.voicenotepad.app.ui
+package com.aidiary.app.ui
 
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -31,7 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.voicenotepad.app.data.Entry
+import com.aidiary.app.data.Entry
 
 /** 应用入口：顶栏（标题+搜索）、底部导航（月历/当日）、内容区。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -61,7 +61,7 @@ fun App(vm: AppViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("语音记事本") },
+                title = { Text("AI 日记") },
                 actions = {
                     OutlinedTextField(
                         value = query,

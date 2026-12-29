@@ -52,7 +52,7 @@ class SearchDialog(QDialog):
 class MainWindow(QMainWindow):
     def __init__(self, db: Database | None = None, transcriber: Transcriber | None = None) -> None:
         super().__init__()
-        self.setWindowTitle("语音记事本")
+        self.setWindowTitle("AI 日记")
         self.resize(980, 640)
         self.db = db or Database()
         self.settings = load_settings()
@@ -177,7 +177,7 @@ class MainWindow(QMainWindow):
         year, month = self._current_page()
         out_dir = config.DATA_DIR / "exports"
         out_dir.mkdir(parents=True, exist_ok=True)
-        out = out_dir / f"voice-notepad_{year}-{month:02d}.md"
+        out = out_dir / f"ai-diary_{year}-{month:02d}.md"
         lines = [f"# 语音记事本 {year}-{month:02d}", ""]
         entries = self.db.get_all_entries()
         # 按日期分组当月
@@ -202,7 +202,7 @@ class MainWindow(QMainWindow):
         from PySide6.QtWidgets import QMessageBox
 
         stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        dest = config.BACKUP_DIR / f"voice-notepad_{stamp}"
+        dest = config.BACKUP_DIR / f"ai-diary_{stamp}"
         try:
             self.db.backup_to(dest)
         except Exception as e:  # noqa: BLE001

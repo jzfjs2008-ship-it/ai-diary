@@ -1,8 +1,8 @@
 """命令行接口：查看某天、补录文字、导出 JSON、月度统计。
 
 用法（在项目根目录）:
-    python -m src.cli date 2026-12-23
-    python -m src.cli add 2026-12-23 --text "今天补一条" --tags 工作
+    python -m src.cli date 2026-12-29
+    python -m src.cli add 2026-12-29 --text "今天补一条" --tags 生活
     python -m src.cli export-json --out data/exports/all.json
     python -m src.cli stats
 """
@@ -36,7 +36,7 @@ def _cmd_add(db: Database, args: argparse.Namespace) -> None:
 
 def _cmd_export_json(db: Database, args: argparse.Namespace) -> None:
     entries = db.get_all_entries()
-    out = Path(args.out or str(config.DATA_DIR / "exports" / "voice-notepad_all.json"))
+    out = Path(args.out or str(config.DATA_DIR / "exports" / "ai-diary_all.json"))
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(
         json.dumps({"entries": entries}, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -51,7 +51,7 @@ def _cmd_stats(db: Database, args: argparse.Namespace) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="voice-notepad", description="语音记事本 CLI")
+    parser = argparse.ArgumentParser(prog="ai-diary", description="AI 日记 CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_date = sub.add_parser("date", help="查看某天记录")

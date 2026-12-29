@@ -1,4 +1,4 @@
-package com.voicenotepad.app.audio
+package com.aidiary.app.audio
 
 import android.content.Context
 import com.k2fsa.sherpa.onnx.OfflineModelConfig

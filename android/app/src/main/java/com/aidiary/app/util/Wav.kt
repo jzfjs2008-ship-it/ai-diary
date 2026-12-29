@@ -1,4 +1,4 @@
-package com.voicenotepad.app.util
+package com.aidiary.app.util
 
 import java.io.File
 import java.io.RandomAccessFile

@@ -15,5 +15,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "voice-notepad-android"
+rootProject.name = "ai-diary-android"
 include(":app")

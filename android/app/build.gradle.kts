@@ -7,11 +7,11 @@ plugins {
 }
 
 android {
-    namespace = "com.voicenotepad.app"
+    namespace = "com.aidiary.app"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.voicenotepad.app"
+        applicationId = "com.aidiary.app"
         minSdk = 28
         targetSdk = 35
         versionCode = 1

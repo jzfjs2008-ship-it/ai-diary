@@ -1,4 +1,4 @@
-"""语音记事本入口（单实例）。"""
+"""AI 日记入口（单实例）。"""
 from __future__ import annotations
 
 import sys
@@ -28,7 +28,7 @@ def _activate_existing() -> bool:
 
 def main() -> int:
     app = QApplication(sys.argv)
-    app.setApplicationName("语音记事本")
+    app.setApplicationName("AI 日记")
 
     # 单实例：若已有实例在运行，激活它并退出，避免重复初始化数据库/模型
     if _activate_existing():

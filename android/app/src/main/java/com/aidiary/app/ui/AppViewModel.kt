@@ -1,13 +1,13 @@
-package com.voicenotepad.app.ui
+package com.aidiary.app.ui
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.voicenotepad.app.audio.Recognizer
-import com.voicenotepad.app.audio.Recorder
-import com.voicenotepad.app.data.AppDatabase
-import com.voicenotepad.app.data.Entry
-import com.voicenotepad.app.data.EntryRepository
+import com.aidiary.app.audio.Recognizer
+import com.aidiary.app.audio.Recorder
+import com.aidiary.app.data.AppDatabase
+import com.aidiary.app.data.Entry
+import com.aidiary.app.data.EntryRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow

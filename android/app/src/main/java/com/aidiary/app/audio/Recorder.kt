@@ -1,11 +1,11 @@
-package com.voicenotepad.app.audio
+package com.aidiary.app.audio
 
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import com.voicenotepad.app.util.WavWriter
+import com.aidiary.app.util.WavWriter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
