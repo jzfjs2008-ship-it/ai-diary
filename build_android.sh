@@ -11,7 +11,7 @@ AS_DIR="$ROOT/android-studio-extracted/android-studio"
 JBR="$ROOT/jdk-21.0.13.1+2"
 ANDROID_HOME="$ROOT/android-sdk"
 GRADLE_DIR="$ROOT/gradle-8.11.1"
-PROJ="$ROOT/voice-notepad/android"
+PROJ="$ROOT/ai-diary/android"
 
 if [ ! -d "$JBR" ]; then echo "错误：未找到 JDK $JBR，请先解压 Android Studio"; exit 1; fi
 if [ ! -d "$GRADLE_DIR" ]; then echo "错误：未找到 Gradle $GRADLE_DIR，请先解压 gradle.zip"; exit 1; fi
