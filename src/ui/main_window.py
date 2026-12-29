@@ -1,4 +1,4 @@
-"""主窗口：左侧月历 + 右侧当日面板，顶部搜索/导出/主题。"""
+"""主窗口：顶栏 + 左侧月历面板 + 右侧当日面板。"""
 from __future__ import annotations
 
 import datetime
@@ -6,6 +6,7 @@ import threading
 
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
+    QApplication,
     QDialog,
     QDialogButtonBox,
     QHBoxLayout,
@@ -15,7 +16,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMainWindow,
     QPushButton,
-    QSplitter,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -24,10 +25,10 @@ from .. import config
 from ..db import Database
 from ..settings import load_settings, save_settings
 from ..transcriber import Transcriber
+from . import theme
 from .day_view import DayView
 from .month_view import MonthView
 from .settings_dialog import SettingsDialog
-from .theme import apply_theme
 
 
 class SearchDialog(QDialog):
@@ -36,14 +37,21 @@ class SearchDialog(QDialog):
     def __init__(self, results: list[dict], parent=None) -> None:  # noqa: ANN001
         super().__init__(parent)
         self.setWindowTitle("搜索结果")
-        self.setMinimumSize(460, 360)
+        self.setMinimumSize(520, 420)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(10)
+        title = QLabel(f"搜索到 {len(results)} 条记录")
+        title.setObjectName("sectionTitle")
+        layout.addWidget(title)
         self.list_widget = QListWidget()
+        self.list_widget.setWordWrap(True)
         for r in results:
             date = r["entry_date"]
             text = (r["transcript"] or "").replace("\n", " ") or "(空)"
-            self.list_widget.addItem(QListWidgetItem(f"{date}  {text[:80]}"))
-        layout.addWidget(self.list_widget)
+            snippet = text[:100] + ("…" if len(text) > 100 else "")
+            self.list_widget.addItem(QListWidgetItem(f"{date}\n{snippet}"))
+        layout.addWidget(self.list_widget, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.Close)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -53,18 +61,28 @@ class MainWindow(QMainWindow):
     def __init__(self, db: Database | None = None, transcriber: Transcriber | None = None) -> None:
         super().__init__()
         self.setWindowTitle("AI 日记")
-        self.resize(980, 640)
+        self.resize(1060, 700)
+        self.setMinimumSize(880, 600)
         self.db = db or Database()
         self.settings = load_settings()
         self.transcriber = transcriber or Transcriber(
             model_size=self.settings["whisper_model"],
             language=self.settings["whisper_language"],
         )
-        self.dark = False
+        self.dark = bool(self.settings.get("dark_mode", False))
 
-        # 顶部栏
+        # 顶栏
+        top_bar = QWidget()
+        top_bar.setObjectName("topBar")
+        top = QHBoxLayout(top_bar)
+        top.setContentsMargins(16, 10, 16, 10)
+        top.setSpacing(8)
+        brand = QLabel("AI 日记")
+        brand.setObjectName("appTitle")
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText("全文搜索（回车）…")
+        self.search_edit.setMinimumWidth(240)
+        self.search_edit.setMaximumWidth(380)
         self.search_edit.returnPressed.connect(self._on_search)
         self.export_btn = QPushButton("导出当月")
         self.export_btn.clicked.connect(self._on_export)
@@ -73,36 +91,61 @@ class MainWindow(QMainWindow):
         self.settings_btn = QPushButton("设置")
         self.settings_btn.clicked.connect(self._on_settings)
         self.theme_btn = QPushButton("🌙 深色")
+        self.theme_btn.setObjectName("ghostBtn")
         self.theme_btn.clicked.connect(self._toggle_theme)
-        top = QHBoxLayout()
-        top.addWidget(self.search_edit, 1)
+        top.addWidget(brand)
+        top.addSpacing(8)
+        top.addWidget(self.search_edit)
+        top.addStretch()
         top.addWidget(self.export_btn)
         top.addWidget(self.backup_btn)
         top.addWidget(self.settings_btn)
         top.addWidget(self.theme_btn)
 
         # 左：月历 + 统计
+        left_panel = QWidget()
+        left_panel.setObjectName("panel")
+        left_panel.setMinimumWidth(340)
+        left_panel.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
+        left_layout = QVBoxLayout(left_panel)
+        left_layout.setContentsMargins(12, 12, 12, 12)
+        left_layout.setSpacing(8)
         self.calendar = MonthView()
         self.stat_label = QLabel("")
         self.stat_label.setObjectName("statLabel")
-        left = QWidget()
-        left_layout = QVBoxLayout(left)
+        legend = QHBoxLayout()
+        legend.setSpacing(6)
+        t = theme.tokens(False)
+        dot = QLabel("●")
+        dot.setStyleSheet(f"color: {t['accent_text']}; font-size: 10px;")
+        legend_text = QLabel("有记录的日子")
+        legend_text.setObjectName("faint")
+        legend.addWidget(dot)
+        legend.addWidget(legend_text)
+        legend.addStretch()
         left_layout.addWidget(self.calendar)
         left_layout.addWidget(self.stat_label)
+        left_layout.addLayout(legend)
+        left_layout.addStretch()
 
         # 右：当日面板
         self.day_view = DayView(self.db, self.transcriber)
 
-        splitter = QSplitter()
-        splitter.addWidget(left)
-        splitter.addWidget(self.day_view)
-        splitter.setSizes([420, 560])
+        content = QWidget()
+        content_layout = QHBoxLayout(content)
+        content_layout.setContentsMargins(16, 14, 16, 16)
+        content_layout.setSpacing(14)
+        content_layout.addWidget(left_panel, 0)
+        content_layout.addWidget(self.day_view, 1)
 
-        central = QWidget()
-        central_layout = QVBoxLayout(central)
-        central_layout.addLayout(top)
-        central_layout.addWidget(splitter)
-        self.setCentralWidget(central)
+        page = QWidget()
+        page.setObjectName("page")
+        page_layout = QVBoxLayout(page)
+        page_layout.setContentsMargins(0, 0, 0, 0)
+        page_layout.setSpacing(0)
+        page_layout.addWidget(top_bar)
+        page_layout.addWidget(content, 1)
+        self.setCentralWidget(page)
 
         # 信号
         self.calendar.pageChanged.connect(self._on_page_changed)
@@ -115,6 +158,13 @@ class MainWindow(QMainWindow):
         self.calendar.setSelectedDate(today)
         self.day_view.set_date(today.toString("yyyy-MM-dd"))
         self._refresh_current_month()
+
+        # 恢复紧凑模式
+        self.day_view.apply_compact(bool(self.settings.get("compact_mode", False)))
+        if self.dark:
+            self.calendar.apply_theme(True)
+            self.day_view.apply_theme(True)
+            self.theme_btn.setText("☀️ 亮色")
 
         # O2：启动时清理超过保留期的过期录音
         removed = self.db.cleanup_old_recordings(self.settings["recording_retention_days"])
@@ -178,9 +228,8 @@ class MainWindow(QMainWindow):
         out_dir = config.DATA_DIR / "exports"
         out_dir.mkdir(parents=True, exist_ok=True)
         out = out_dir / f"ai-diary_{year}-{month:02d}.md"
-        lines = [f"# 语音记事本 {year}-{month:02d}", ""]
+        lines = [f"# AI 日记 {year}-{month:02d}", ""]
         entries = self.db.get_all_entries()
-        # 按日期分组当月
         by_date: dict[str, list[dict]] = {}
         for e in entries:
             if e["entry_date"].startswith(f"{year}-{month:02d}-"):
@@ -217,8 +266,10 @@ class MainWindow(QMainWindow):
         dlg = SettingsDialog(self.settings, self)
         if not dlg.exec():
             return
-        self.settings = dlg.values()
-        save_settings(self.settings)
+        merged = load_settings()
+        merged.update(dlg.values())
+        self.settings = merged
+        save_settings(merged)
         # 重建转录器以应用模型/语言
         self.transcriber = Transcriber(
             model_size=self.settings["whisper_model"],
@@ -231,5 +282,11 @@ class MainWindow(QMainWindow):
     # ---- 主题 ----
     def _toggle_theme(self) -> None:
         self.dark = not self.dark
-        apply_theme(self.window(), self.dark)
+        theme.apply_theme(QApplication.instance(), self.dark)
+        self.calendar.apply_theme(self.dark)
+        self.day_view.apply_theme(self.dark)
         self.theme_btn.setText("☀️ 亮色" if self.dark else "🌙 深色")
+        merged = load_settings()
+        merged["dark_mode"] = self.dark
+        self.settings = merged
+        save_settings(merged)

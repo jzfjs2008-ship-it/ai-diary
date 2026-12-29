@@ -15,6 +15,8 @@ _DEFAULTS = {
     "openai_base_url": config.OPENAI_BASE_URL,
     "openai_api_key": config.OPENAI_API_KEY,
     "openai_model": config.OPENAI_MODEL,
+    "compact_mode": False,
+    "dark_mode": False,
 }
 
 _SETTINGS_PATH = config.DATA_DIR / "settings.json"

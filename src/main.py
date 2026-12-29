@@ -55,7 +55,7 @@ def main() -> int:
 
         server.newConnection.connect(_on_new_connection)
 
-    apply_theme(app, dark=False)
+    apply_theme(app, dark=window.dark)
     window.show()
     return app.exec()
 

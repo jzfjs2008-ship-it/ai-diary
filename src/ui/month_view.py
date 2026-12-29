@@ -5,6 +5,8 @@ from PySide6.QtCore import QDate, Signal
 from PySide6.QtGui import QColor, QTextCharFormat
 from PySide6.QtWidgets import QCalendarWidget
 
+from . import theme
+
 
 class MonthView(QCalendarWidget):
     """QCalendarWidget 子类，按月给有记录的日期着色。
@@ -20,22 +22,31 @@ class MonthView(QCalendarWidget):
     def __init__(self, parent=None) -> None:  # noqa: ANN001
         super().__init__(parent)
         self._highlighted: set[str] = set()
+        self._dark = False
         self.setVerticalHeaderFormat(QCalendarWidget.NoVerticalHeader)
+        self.setHorizontalHeaderFormat(QCalendarWidget.ShortDayNames)
         self.setGridVisible(False)
         self.setNavigationBarVisible(True)
         self.currentPageChanged.connect(self._on_page_changed)
         self.selectionChanged.connect(self._on_selection)
 
+    # ---- 主题 ----
+    def apply_theme(self, dark: bool) -> None:
+        self._dark = dark
+        self.set_recorded_dates(self._highlighted)
+
     # ---- 着色 ----
     def set_recorded_dates(self, dates: set[str]) -> None:
         """dates: 当月有记录的日期集合，如 {'2026-12-03'}。"""
+        t = theme.tokens(self._dark)
         empty = QTextCharFormat()
         for d in self._highlighted:
             self.setDateTextFormat(QDate.fromString(d, "yyyy-MM-dd"), empty)
         self._highlighted = set()
         fmt = QTextCharFormat()
-        fmt.setBackground(QColor("#2e9e5b"))
-        fmt.setForeground(QColor("#ffffff"))
+        fmt.setBackground(QColor(t["accent_soft"]))
+        fmt.setForeground(QColor(t["accent_text"]))
+        fmt.setFontWeight(700)
         for d in dates:
             self.setDateTextFormat(QDate.fromString(d, "yyyy-MM-dd"), fmt)
             self._highlighted.add(d)

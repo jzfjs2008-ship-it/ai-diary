@@ -1,11 +1,13 @@
-"""当日面板：录音、转写、回放、编辑、删除、文字笔记。"""
+"""当日面板：录音、转写、回放、编辑、删除、文字日记。"""
 from __future__ import annotations
 
+import datetime
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
     QDialog,
@@ -17,6 +19,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
     QTextEdit,
     QVBoxLayout,
     QWidget,
@@ -24,10 +27,14 @@ from PySide6.QtWidgets import (
 
 from .. import config
 from ..db import Database
+from ..settings import load_settings, save_settings
 from ..transcriber import Transcriber
+from . import theme
 
 if TYPE_CHECKING:  # 仅类型检查时导入，避免启动即加载 sounddevice
     from ..recorder import Recorder
+
+_WEEKDAYS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 
 
 class TranscribeThread(QThread):
@@ -51,20 +58,26 @@ class TranscribeThread(QThread):
 
 
 class EntryDialog(QDialog):
-    """编辑一条记录的转录文字与标签。"""
+    """编辑一条记录的文字与标签。"""
 
     def __init__(self, transcript: str, tags: str, parent=None) -> None:  # noqa: ANN001
         super().__init__(parent)
         self.setWindowTitle("编辑记录")
-        self.setMinimumSize(420, 320)
+        self.setMinimumSize(440, 340)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(10)
+        title = QLabel("编辑记录")
+        title.setObjectName("sectionTitle")
+        layout.addWidget(title)
         self.text_edit = QTextEdit()
         self.text_edit.setPlainText(transcript or "")
+        self.text_edit.setPlaceholderText("记录内容…")
         self.tag_edit = QLineEdit(tags or "")
         self.tag_edit.setPlaceholderText("标签，逗号分隔（如 工作,想法）")
-        layout.addWidget(QLabel("内容："))
-        layout.addWidget(self.text_edit)
-        layout.addWidget(QLabel("标签："))
+        layout.addWidget(QLabel("内容"))
+        layout.addWidget(self.text_edit, 1)
+        layout.addWidget(QLabel("标签"))
         layout.addWidget(self.tag_edit)
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept)
@@ -73,6 +86,81 @@ class EntryDialog(QDialog):
 
     def values(self) -> tuple[str, str]:
         return self.text_edit.toPlainText().strip(), self.tag_edit.text().strip()
+
+
+class EntryCard(QWidget):
+    """一条记录的卡片：类型徽标、时间、正文、标签、摘要。"""
+
+    def __init__(self, entry: dict, dark: bool = False, parent=None) -> None:  # noqa: ANN001
+        super().__init__(parent)
+        self.setObjectName("entryCard")
+        t = theme.tokens(dark)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 10, 14, 10)
+        layout.setSpacing(6)
+
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        is_voice = entry["entry_type"] == "voice"
+        badge = QLabel("语音" if is_voice else "文字")
+        badge.setStyleSheet(
+            f"background: {t['accent_soft']}; color: {t['accent_text']};"
+            " border-radius: 4px; padding: 1px 8px; font-size: 11px; font-weight: 600;"
+        )
+        head.addWidget(badge)
+        created = str(entry.get("created_at") or "")
+        hhmm = created[11:16] if len(created) >= 16 else ""
+        meta = hhmm
+        if is_voice and entry.get("duration_s"):
+            meta = f"{meta} · {entry['duration_s']:.1f}s".strip(" ·")
+        meta_label = QLabel(meta)
+        meta_label.setObjectName("faint")
+        head.addWidget(meta_label)
+        head.addStretch()
+        layout.addLayout(head)
+
+        text = (entry.get("transcript") or "").strip() or "（空）"
+        body = QLabel(text[:160] + ("…" if len(text) > 160 else ""))
+        body.setWordWrap(True)
+        body.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        layout.addWidget(body)
+
+        summary = (entry.get("summary") or "").strip()
+        if summary:
+            sum_label = QLabel(f"AI 摘要 · {summary[:120]}")
+            sum_label.setObjectName("muted")
+            sum_label.setWordWrap(True)
+            layout.addWidget(sum_label)
+
+        tags = [x.strip() for x in (entry.get("tags") or "").split(",") if x.strip()]
+        if tags:
+            tag_label = QLabel("  ".join(f"#{x}" for x in tags))
+            tag_label.setStyleSheet(f"color: {t['accent_text']}; font-size: 12px;")
+            layout.addWidget(tag_label)
+
+
+class EntryList(QListWidget):
+    """按实际宽度计算卡片高度的列表，避免换行文本被裁切。"""
+
+    # 列表项 QSS 的上下 margin(2*2) + border(1*2)
+    _ITEM_OVERHEAD = 6
+
+    def resizeEvent(self, event) -> None:  # noqa: ANN001, N802
+        super().resizeEvent(event)
+        self.relayout_cards()
+
+    def relayout_cards(self) -> None:
+        content_w = max(1, self.viewport().width() - self._ITEM_OVERHEAD)
+        for i in range(self.count()):
+            item = self.item(i)
+            card = self.itemWidget(item)
+            if card is None:
+                continue
+            # 换行标签的 sizeHint 会按理想宽度高估，这里按实际可用宽度计算
+            need = card.layout().heightForWidth(content_w)
+            if need <= 0:
+                need = card.sizeHint().height()
+            item.setSizeHint(QSize(0, need + self._ITEM_OVERHEAD))
 
 
 class DayView(QWidget):
@@ -88,6 +176,7 @@ class DayView(QWidget):
         self.recorder: Recorder | None = None
         self.current_date = ""
         self.compact = False
+        self._dark = False
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._update_rec_ui)
         self._rec_started = 0.0
@@ -101,102 +190,237 @@ class DayView(QWidget):
         self._draft_timer.setSingleShot(True)
         self._draft_timer.timeout.connect(self._save_draft)
         self.note_edit.textChanged.connect(self._on_note_changed)
+        shortcut = QShortcut(QKeySequence("Ctrl+Return"), self.note_edit)
+        shortcut.activated.connect(self._on_save_note)
+        self._set_status("点击录音，说话后停止", "idle")
 
     # ---- UI 构建 ----
     def _build_ui(self) -> None:
-        layout = QVBoxLayout(self)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(12)
 
-        # 顶部：日期 + 今天
-        top = QHBoxLayout()
+        # 顶部：日期 + 星期 + 今天 + 紧凑切换
+        self.header_box = QWidget()
+        self.header_box.setObjectName("panel")
+        self.header_box.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.top_row = QHBoxLayout(self.header_box)
+        self.top_row.setContentsMargins(16, 12, 16, 12)
+        self.top_row.setSpacing(10)
         self.date_label = QLabel("未选择日期")
-        self.date_label.setStyleSheet("font-size: 18px; font-weight: bold;")
+        self.date_label.setObjectName("pageTitle")
+        self.weekday_label = QLabel("")
+        self.weekday_label.setObjectName("muted")
         self.today_btn = QPushButton("今天")
+        self.today_btn.setObjectName("ghostBtn")
         self.today_btn.clicked.connect(lambda: self.set_date(self._today()))
         self.compact_btn = QPushButton("⇕ 紧凑")
+        self.compact_btn.setObjectName("ghostBtn")
         self.compact_btn.setCheckable(True)
         self.compact_btn.setToolTip("折叠成单行，保留录音和提示")
-        self.compact_btn.clicked.connect(self._toggle_compact)
-        top.addWidget(self.date_label)
-        top.addStretch()
-        top.addWidget(self.today_btn)
-        top.addWidget(self.compact_btn)
-        layout.addLayout(top)
+        self.compact_btn.clicked.connect(self._on_compact_clicked)
+        self.top_row.addWidget(self.date_label)
+        self.top_row.addWidget(self.weekday_label)
+        self.top_row.addStretch()
+        self.top_row.addWidget(self.today_btn)
+        self.top_row.addWidget(self.compact_btn)
+        root.addWidget(self.header_box)
 
         # 录音区
-        rec_row = QHBoxLayout()
+        self.rec_card = QWidget()
+        self.rec_card.setObjectName("recCard")
+        self.rec_row = QHBoxLayout(self.rec_card)
+        self.rec_row.setContentsMargins(14, 10, 14, 10)
+        self.rec_row.setSpacing(10)
         self.record_btn = QPushButton("● 开始录音")
         self.record_btn.setObjectName("recordBtn")
         self.record_btn.setCheckable(True)
         self.record_btn.toggled.connect(self._on_record_toggled)
+        self.status_wrap = QWidget()
+        sw = QHBoxLayout(self.status_wrap)
+        sw.setContentsMargins(0, 0, 0, 0)
+        sw.setSpacing(6)
+        self.status_dot = QLabel("●")
+        self.status_dot.setObjectName("statusDot")
+        self.status_dot.setProperty("state", "idle")
         self.rec_status = QLabel("点击录音，说话后停止")
-        rec_row.addWidget(self.record_btn)
-        rec_row.addWidget(self.rec_status, 1)
-        layout.addLayout(rec_row)
+        self.rec_status.setObjectName("muted")
+        sw.addWidget(self.status_dot)
+        sw.addWidget(self.rec_status)
+        self.rec_hint = QLabel("静音约 2 秒自动停止")
+        self.rec_hint.setObjectName("faint")
+        self.rec_row.addWidget(self.record_btn)
+        self.rec_row.addWidget(self.status_wrap)
+        self.rec_row.addStretch()
+        self.rec_row.addWidget(self.rec_hint)
+        root.addWidget(self.rec_card)
+
+        # 记录区标题
+        list_head = QHBoxLayout()
+        self.list_label = QLabel("当日记录")
+        self.list_label.setObjectName("sectionTitle")
+        self.count_label = QLabel("")
+        self.count_label.setObjectName("faint")
+        list_head.addWidget(self.list_label)
+        list_head.addWidget(self.count_label)
+        list_head.addStretch()
+        root.addLayout(list_head)
+
+        # 空状态
+        self.empty_state = QWidget()
+        empty_layout = QVBoxLayout(self.empty_state)
+        empty_layout.setContentsMargins(20, 28, 20, 28)
+        empty_layout.setSpacing(6)
+        empty_layout.setAlignment(Qt.AlignCenter)
+        empty_title = QLabel("这一天还没有记录")
+        empty_title.setObjectName("emptyTitle")
+        empty_title.setAlignment(Qt.AlignCenter)
+        empty_body = QLabel("点击「开始录音」说几句，或在下方写点文字。")
+        empty_body.setObjectName("emptyBody")
+        empty_body.setAlignment(Qt.AlignCenter)
+        empty_body.setWordWrap(True)
+        empty_body.setMinimumWidth(340)
+        empty_layout.addWidget(empty_title)
+        empty_layout.addWidget(empty_body)
+        root.addWidget(self.empty_state, 1)
 
         # 记录列表
-        self.list_label = QLabel("当日记录：")
-        layout.addWidget(self.list_label)
-        self.entry_list = QListWidget()
+        self.entry_list = EntryList()
+        self.entry_list.setObjectName("entryList")
+        self.entry_list.setSpacing(2)
         self.entry_list.itemDoubleClicked.connect(self._on_edit)
-        layout.addWidget(self.entry_list, 1)
+        self.entry_list.itemSelectionChanged.connect(self._update_ops_state)
+        root.addWidget(self.entry_list, 1)
 
         # 记录操作按钮
-        ops = QHBoxLayout()
+        self.ops_box = QWidget()
+        ops = QHBoxLayout(self.ops_box)
+        ops.setContentsMargins(0, 0, 0, 0)
+        ops.setSpacing(8)
         self.play_btn = QPushButton("播放")
         self.edit_btn = QPushButton("编辑")
         self.del_btn = QPushButton("删除")
+        self.del_btn.setObjectName("dangerBtn")
         self.summary_btn = QPushButton("AI 摘要")
         self.play_btn.clicked.connect(self._on_play)
         self.edit_btn.clicked.connect(self._on_edit)
         self.del_btn.clicked.connect(self._on_delete)
         self.summary_btn.clicked.connect(self._on_summary)
         for b in (self.play_btn, self.edit_btn, self.del_btn, self.summary_btn):
+            b.setEnabled(False)
             ops.addWidget(b)
         ops.addStretch()
-        layout.addLayout(ops)
+        root.addWidget(self.ops_box)
 
-        # 文字笔记区
-        self.note_label = QLabel("直接写文字笔记（可选）：")
-        layout.addWidget(self.note_label)
-        note_row = QHBoxLayout()
+        # 文字日记区
+        self.composer = QWidget()
+        self.composer.setObjectName("card")
+        self.composer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        comp = QVBoxLayout(self.composer)
+        comp.setContentsMargins(14, 12, 14, 12)
+        comp.setSpacing(8)
+        comp_head = QHBoxLayout()
+        comp_head.setSpacing(8)
+        self.note_label = QLabel("写文字日记")
+        self.note_label.setObjectName("sectionTitle")
+        self.draft_hint = QLabel("草稿已自动保存")
+        self.draft_hint.setObjectName("draftHint")
+        self.draft_hint.setVisible(False)
         self.note_tags = QLineEdit()
-        self.note_tags.setPlaceholderText("标签（可选）")
-        self.save_note_btn = QPushButton("保存文字笔记")
+        self.note_tags.setPlaceholderText("标签（可选，逗号分隔）")
+        self.note_tags.setMaximumWidth(180)
+        self.save_note_btn = QPushButton("保存")
+        self.save_note_btn.setObjectName("primaryBtn")
         self.save_note_btn.clicked.connect(self._on_save_note)
-        note_row.addWidget(self.note_tags, 1)
-        note_row.addWidget(self.save_note_btn)
-        layout.addLayout(note_row)
+        comp_head.addWidget(self.note_label)
+        comp_head.addWidget(self.draft_hint)
+        comp_head.addStretch()
+        comp_head.addWidget(self.note_tags)
+        comp_head.addWidget(self.save_note_btn)
+        comp.addLayout(comp_head)
         self.note_edit = QTextEdit()
-        self.note_edit.setFixedHeight(90)
-        layout.addWidget(self.note_edit)
+        self.note_edit.setPlaceholderText("写点什么…  Ctrl+Enter 保存")
+        self.note_edit.setFixedHeight(96)
+        comp.addWidget(self.note_edit)
+        root.addWidget(self.composer)
 
         # 紧凑模式时隐藏的控件
         self._compact_hidden = [
-            self.list_label, self.entry_list, self.play_btn, self.edit_btn,
-            self.del_btn, self.summary_btn, self.note_label, self.note_tags,
-            self.save_note_btn, self.note_edit,
+            self.rec_card,
+            self.list_label,
+            self.count_label,
+            self.empty_state,
+            self.entry_list,
+            self.ops_box,
+            self.composer,
         ]
 
-    def _toggle_compact(self) -> None:
-        self.compact = not self.compact
-        for w in self._compact_hidden:
-            w.setVisible(not self.compact)
+    # ---- 主题 ----
+    def apply_theme(self, dark: bool) -> None:
+        self._dark = dark
+        self._refresh_list()
+
+    # ---- 紧凑模式 ----
+    def _on_compact_clicked(self, checked: bool) -> None:
+        self.compact = checked
+        self._apply_compact_ui()
+        s = load_settings()
+        s["compact_mode"] = self.compact
+        save_settings(s)
+
+    def apply_compact(self, compact: bool) -> None:
+        """恢复紧凑状态（启动时调用，不写设置）。"""
+        self.compact = compact
+        self.compact_btn.setChecked(compact)
+        self._apply_compact_ui()
+
+    def _apply_compact_ui(self) -> None:
+        if self.compact:
+            for w in self._compact_hidden:
+                w.setVisible(False)
+            self.layout().setAlignment(Qt.AlignTop)
+            self.weekday_label.hide()
+            self.today_btn.hide()
+            self.rec_row.removeWidget(self.record_btn)
+            self.rec_row.removeWidget(self.status_wrap)
+            self.top_row.insertWidget(1, self.record_btn)
+            self.top_row.insertWidget(2, self.status_wrap)
+        else:
+            for w in self._compact_hidden:
+                w.setVisible(True)
+            self.layout().setAlignment(Qt.Alignment())
+            self.weekday_label.show()
+            self.today_btn.show()
+            self.top_row.removeWidget(self.record_btn)
+            self.top_row.removeWidget(self.status_wrap)
+            self.rec_row.insertWidget(0, self.record_btn)
+            self.rec_row.insertWidget(1, self.status_wrap)
+            self._refresh_list()
         self.compact_btn.setText("⇕ 展开" if self.compact else "⇕ 紧凑")
         self.compact_btn.setToolTip(
             "展开完整界面" if self.compact else "折叠成单行，保留录音和提示"
         )
 
+    # ---- 状态提示 ----
+    def _set_status(self, text: str, state: str = "idle") -> None:
+        self.rec_status.setText(text)
+        self.status_dot.setProperty("state", state)
+        theme.repolish(self.status_dot)
+
     # ---- 日期 ----
     @staticmethod
     def _today() -> str:
-        import datetime
-
         return datetime.date.today().isoformat()
 
     def set_date(self, date_str: str) -> None:
         self._save_draft()  # 先保存旧日期的草稿
         self.current_date = date_str
         self.date_label.setText(date_str)
+        try:
+            wd = datetime.date.fromisoformat(date_str).weekday()
+            self.weekday_label.setText(_WEEKDAYS[wd])
+        except ValueError:
+            self.weekday_label.setText("")
         self.dateChanged.emit(date_str)
         self.note_edit.clear()
         self._load_draft(date_str)
@@ -216,27 +440,27 @@ class DayView(QWidget):
             if self._thread is not None and self._thread.isRunning():
                 # 上一条还在转写，避免并发覆盖线程引用
                 self.record_btn.setChecked(False)
-                self.rec_status.setText("正在转写上一条，请稍候")
+                self._set_status("正在转写上一条，请稍候", "busy")
                 return
             if not self.current_date:
                 self.record_btn.setChecked(False)
                 return
             self.record_btn.setText("■ 停止并转录")
-            self.rec_status.setText("正在录音…")
+            self._set_status("正在录音…", "recording")
             self._get_recorder().start()
             self._rec_started = time.monotonic()
             self._timer.start(200)
         else:
             self._timer.stop()
             if not self.transcriber.is_loaded:
-                self.rec_status.setText("首次加载模型并转写…（需下载，请稍候）")
+                self._set_status("首次加载模型并转写…（需下载，请稍候）", "busy")
             else:
-                self.rec_status.setText("正在转写…")
+                self._set_status("正在转写…", "busy")
             self.record_btn.setEnabled(False)
             result = self._get_recorder().stop(self._temp_wav())
             if result is None:
                 self._reset_record_btn()
-                self.rec_status.setText("未录到声音，已取消")
+                self._set_status("未录到声音，已取消", "idle")
                 return
             wav_path, duration = result
             self._start_transcribe(wav_path, duration)
@@ -246,9 +470,9 @@ class DayView(QWidget):
 
     def _update_rec_ui(self) -> None:
         elapsed = time.monotonic() - self._rec_started
-        self.rec_status.setText(f"正在录音… {elapsed:.1f}s")
+        self._set_status(f"正在录音… {elapsed:.1f}s", "recording")
         if self._get_recorder().auto_stop():
-            self.rec_status.setText("检测到静音，自动停止…")
+            self._set_status("检测到静音，自动停止…", "busy")
             self.record_btn.setChecked(False)
 
     def _reset_record_btn(self) -> None:
@@ -281,31 +505,46 @@ class DayView(QWidget):
         except Exception as e:  # noqa: BLE001
             # 保存失败也必须复位，否则界面永久卡在"正在转写…"
             self._reset_record_btn()
-            self.rec_status.setText("转写完成但保存失败")
+            self._set_status("转写完成但保存失败", "error")
             QMessageBox.warning(self, "保存失败", str(e))
             return
         self._reset_record_btn()
-        self.rec_status.setText(f"已保存（{duration:.1f}s）")
+        self._set_status(f"已保存（{duration:.1f}s）", "ok")
         self._refresh_list()
         self.entryChanged.emit()
 
     def _on_transcribe_failed(self, msg: str) -> None:
         self._reset_record_btn()
-        self.rec_status.setText("转写失败")
+        self._set_status("转写失败", "error")
         QMessageBox.warning(self, "转写失败", msg)
 
     # ---- 列表 ----
     def _refresh_list(self) -> None:
         self.entry_list.clear()
         if not self.current_date:
+            self.count_label.setText("")
+            self.empty_state.setVisible(False)
+            self.entry_list.setVisible(True)
+            self._update_ops_state()
             return
-        for e in self.db.get_entries(self.current_date):
-            icon = "🎤" if e["entry_type"] == "voice" else "📝"
-            text = (e["transcript"] or "").replace("\n", " ") or "(空)"
-            tag = f"  [{e['tags']}]" if e["tags"] else ""
-            item = QListWidgetItem(f"{icon} {text[:60]}{tag}")
+        entries = self.db.get_entries(self.current_date)
+        self.count_label.setText(f"{len(entries)} 条" if entries else "")
+        self.empty_state.setVisible(not entries)
+        self.entry_list.setVisible(bool(entries))
+        self.ops_box.setVisible(bool(entries))
+        for e in entries:
+            item = QListWidgetItem()
             item.setData(1, e["id"])  # 记录 id 存 UserRole+1
+            card = EntryCard(e, self._dark)
             self.entry_list.addItem(item)
+            self.entry_list.setItemWidget(item, card)
+        self.entry_list.relayout_cards()
+        self._update_ops_state()
+
+    def _update_ops_state(self) -> None:
+        has = self.entry_list.currentItem() is not None
+        for b in (self.play_btn, self.edit_btn, self.del_btn, self.summary_btn):
+            b.setEnabled(has)
 
     # ---- 草稿自动保存 ----
     def _draft_path(self, date_str: str) -> Path:
@@ -323,18 +562,25 @@ class DayView(QWidget):
         if text:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
-        elif path.exists():
-            try:
-                path.unlink()
-            except OSError:
-                pass
+            self.draft_hint.setVisible(True)
+        else:
+            self.draft_hint.setVisible(False)
+            if path.exists():
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
 
     def _load_draft(self, date_str: str) -> None:
         path = self._draft_path(date_str)
         if path.exists():
             self.note_edit.setPlainText(path.read_text(encoding="utf-8"))
+            self.draft_hint.setVisible(True)
+        else:
+            self.draft_hint.setVisible(False)
 
     def _clear_draft(self) -> None:
+        self.draft_hint.setVisible(False)
         if not self.current_date:
             return
         path = self._draft_path(self.current_date)
@@ -399,20 +645,24 @@ class DayView(QWidget):
         if not (e["transcript"] or "").strip():
             QMessageBox.information(self, "AI 摘要", "该记录没有文字内容")
             return
+        self._set_status("正在生成 AI 摘要…", "busy")
         try:
             from .. import ai_summary
 
             summary = ai_summary.summarize(e["transcript"])
             self.db.update_entry(e["id"], summary=summary)
+            self._set_status("摘要已保存", "ok")
+            self._refresh_list()
             QMessageBox.information(self, "AI 摘要", summary)
         except Exception as ex:  # noqa: BLE001
+            self._set_status("AI 摘要不可用", "error")
             QMessageBox.warning(
                 self,
                 "AI 摘要",
                 f"摘要不可用：{ex}\n\n如需启用，请配置 config.py 中的 AI 设置。",
             )
 
-    # ---- 文字笔记 ----
+    # ---- 文字日记 ----
     def _on_save_note(self) -> None:
         text = self.note_edit.toPlainText().strip()
         if not text:
@@ -430,4 +680,5 @@ class DayView(QWidget):
         self.note_tags.clear()
         self._clear_draft()
         self._refresh_list()
+        self._set_status("文字日记已保存", "ok")
         self.entryChanged.emit()
