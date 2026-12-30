@@ -2,16 +2,18 @@
 from __future__ import annotations
 
 import datetime
+import math
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QSize, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtCore import QRectF, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
+    QGraphicsDropShadowEffect,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -163,11 +165,99 @@ class EntryList(QListWidget):
             item.setSizeHint(QSize(0, need + self._ITEM_OVERHEAD))
 
 
+class WaveformBox(QWidget):
+    """紧凑小框里的语音波形框：录音时随音量跳动，等待时轻轻流动。"""
+
+    BARS = 28
+
+    def __init__(self, dark: bool = False, parent=None) -> None:  # noqa: ANN001
+        super().__init__(parent)
+        self.setObjectName("waveBox")
+        self.setFixedHeight(30)
+        self.setMinimumWidth(100)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self._dark = dark
+        self._state = "idle"
+        self._level = 0.0
+        self._phase = 0.0
+        self._timer = QTimer(self)
+        self._timer.setInterval(33)
+        self._timer.timeout.connect(self._tick)
+
+    def set_state(self, state: str) -> None:
+        if state == self._state:
+            return
+        self._state = state
+        if state in ("recording", "busy"):
+            if not self._timer.isActive():
+                self._timer.start()
+        else:
+            self._timer.stop()
+            self._level = 0.0
+        self.update()
+
+    def set_level(self, level: float) -> None:
+        target = max(0.0, min(1.0, level))
+        self._level = self._level * 0.6 + target * 0.4
+        if self._state == "recording":
+            self.update()
+
+    def apply_theme(self, dark: bool) -> None:
+        self._dark = dark
+        self.update()
+
+    def _tick(self) -> None:
+        self._phase += 0.28
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: ANN001, N802
+        t = theme.tokens(self._dark)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        radius = rect.height() / 2
+        path = QPainterPath()
+        path.addRoundedRect(rect, radius, radius)
+        recording = self._state == "recording"
+        p.fillPath(path, QColor(t["accent_soft"] if recording else t["surface2"]))
+        p.setPen(QPen(QColor(t["accent_border"] if recording else t["border"]), 1))
+        p.drawPath(path)
+        p.setClipPath(path)
+
+        w = 3.0
+        gap = 4.0
+        # 按实际宽度决定柱子数量，避免状态文字出现时溢出
+        n = max(6, min(self.BARS, int((self.width() - 16) // (w + gap))))
+        total = n * w + (n - 1) * gap
+        x0 = (self.width() - total) / 2
+        cy = self.height() / 2
+        max_h = self.height() - 10
+        p.setPen(Qt.NoPen)
+        for i in range(n):
+            if recording:
+                wave = abs(math.sin(self._phase + i * 0.45))
+                energy = min(1.0, 0.15 + self._level * 2.4 + 0.1 * abs(math.sin(self._phase * 1.7 + i * 0.9)))
+                h = max(3.0, min(max_h, max_h * (0.12 + 0.88 * wave * energy)))
+                color = QColor(t["accent"])
+            elif self._state == "busy":
+                wave = abs(math.sin(self._phase * 0.8 + i * 0.55))
+                h = max(3.0, max_h * (0.10 + 0.5 * wave))
+                color = QColor(t["faint"])
+            else:
+                h = 3.0
+                color = QColor(t["border_strong"])
+            p.setBrush(color)
+            x = x0 + i * (w + gap)
+            p.drawRoundedRect(QRectF(x, cy - h / 2, w, h), w / 2, w / 2)
+        p.end()
+
+
 class DayView(QWidget):
     """右侧当日面板。信号通知外部刷新月历与统计。"""
 
     entryChanged = Signal()  # 当日记录有增删改
     dateChanged = Signal(str)  # 当前显示的日期变化
+    compactChanged = Signal(bool)  # 紧凑模式切换
 
     def __init__(self, db: Database, transcriber: Transcriber, parent=None) -> None:  # noqa: ANN001
         super().__init__(parent)
@@ -189,6 +279,10 @@ class DayView(QWidget):
         self._draft_timer = QTimer(self)
         self._draft_timer.setSingleShot(True)
         self._draft_timer.timeout.connect(self._save_draft)
+        self._bar_recording = False
+        self._compact_status_timer = QTimer(self)
+        self._compact_status_timer.setSingleShot(True)
+        self._compact_status_timer.timeout.connect(lambda: self._set_compact_status("", "idle"))
         self.note_edit.textChanged.connect(self._on_note_changed)
         shortcut = QShortcut(QKeySequence("Ctrl+Return"), self.note_edit)
         shortcut.activated.connect(self._on_save_note)
@@ -344,8 +438,53 @@ class DayView(QWidget):
         comp.addWidget(self.note_edit)
         root.addWidget(self.composer)
 
+        # 紧凑栏：无边框单行小框（红点录音 + 波形 + 展开/关闭）
+        self.compact_shell = QWidget()
+        self.compact_shell.setObjectName("compactShell")
+        shell_layout = QVBoxLayout(self.compact_shell)
+        shell_layout.setContentsMargins(16, 16, 16, 16)
+        shell_layout.setSpacing(0)
+        self.compact_bar = QWidget()
+        self.compact_bar.setObjectName("compactBar")
+        self.compact_bar.setFixedHeight(48)
+        cb = QHBoxLayout(self.compact_bar)
+        cb.setContentsMargins(8, 8, 8, 8)
+        cb.setSpacing(8)
+        self.dot_btn = QPushButton("")
+        self.dot_btn.setObjectName("dotRecBtn")
+        self.dot_btn.setCheckable(True)
+        self.dot_btn.setToolTip("开始录音")
+        self.dot_btn.toggled.connect(self._on_record_toggled)
+        self.wave = WaveformBox()
+        self.compact_status = QLabel("")
+        self.compact_status.setObjectName("compactStatus")
+        self.compact_status.setVisible(False)
+        self.expand_btn = QPushButton("⤢")
+        self.expand_btn.setObjectName("iconBtn")
+        self.expand_btn.setToolTip("展开完整界面")
+        self.expand_btn.clicked.connect(lambda: self.compact_btn.click())
+        self.close_btn = QPushButton("✕")
+        self.close_btn.setObjectName("iconBtn")
+        self.close_btn.setToolTip("关闭")
+        cb.addWidget(self.dot_btn)
+        cb.addWidget(self.wave, 1)
+        cb.addWidget(self.compact_status)
+        cb.addWidget(self.expand_btn)
+        cb.addWidget(self.close_btn)
+        shell_layout.addWidget(self.compact_bar)
+        self.compact_shell.setVisible(False)
+        root.addWidget(self.compact_shell)
+
+        shadow = QGraphicsDropShadowEffect(self.compact_bar)
+        shadow.setBlurRadius(26)
+        shadow.setOffset(0, 6)
+        shadow.setColor(QColor(0, 0, 0, 70))
+        self.compact_bar.setGraphicsEffect(shadow)
+        self._compact_shadow = shadow
+
         # 紧凑模式时隐藏的控件
         self._compact_hidden = [
+            self.header_box,
             self.rec_card,
             self.list_label,
             self.count_label,
@@ -358,6 +497,8 @@ class DayView(QWidget):
     # ---- 主题 ----
     def apply_theme(self, dark: bool) -> None:
         self._dark = dark
+        self.wave.apply_theme(dark)
+        self._compact_shadow.setColor(QColor(0, 0, 0, 150 if dark else 70))
         self._refresh_list()
 
     # ---- 紧凑模式 ----
@@ -367,6 +508,7 @@ class DayView(QWidget):
         s = load_settings()
         s["compact_mode"] = self.compact
         save_settings(s)
+        self.compactChanged.emit(self.compact)
 
     def apply_compact(self, compact: bool) -> None:
         """恢复紧凑状态（启动时调用，不写设置）。"""
@@ -378,23 +520,13 @@ class DayView(QWidget):
         if self.compact:
             for w in self._compact_hidden:
                 w.setVisible(False)
+            self.compact_shell.setVisible(True)
             self.layout().setAlignment(Qt.AlignTop)
-            self.weekday_label.hide()
-            self.today_btn.hide()
-            self.rec_row.removeWidget(self.record_btn)
-            self.rec_row.removeWidget(self.status_wrap)
-            self.top_row.insertWidget(1, self.record_btn)
-            self.top_row.insertWidget(2, self.status_wrap)
         else:
+            self.compact_shell.setVisible(False)
             for w in self._compact_hidden:
                 w.setVisible(True)
             self.layout().setAlignment(Qt.Alignment())
-            self.weekday_label.show()
-            self.today_btn.show()
-            self.top_row.removeWidget(self.record_btn)
-            self.top_row.removeWidget(self.status_wrap)
-            self.rec_row.insertWidget(0, self.record_btn)
-            self.rec_row.insertWidget(1, self.status_wrap)
             self._refresh_list()
         self.compact_btn.setText("⇕ 展开" if self.compact else "⇕ 紧凑")
         self.compact_btn.setToolTip(
@@ -406,6 +538,42 @@ class DayView(QWidget):
         self.rec_status.setText(text)
         self.status_dot.setProperty("state", state)
         theme.repolish(self.status_dot)
+        self._set_compact_status(text, state)
+
+    def _set_compact_status(self, text: str, state: str) -> None:
+        """把状态同步到紧凑小框：波形框状态 + 状态文字。"""
+        self.wave.set_state(state)
+        recording = state == "recording"
+        if recording != self._bar_recording:
+            self._bar_recording = recording
+            self.compact_bar.setProperty("recording", "true" if recording else "false")
+            theme.repolish(self.compact_bar)
+        if state == "idle":
+            self.compact_status.setVisible(False)
+            return
+        if recording:
+            elapsed = max(0.0, time.monotonic() - self._rec_started)
+            text = f"{int(elapsed) // 60}:{int(elapsed) % 60:02d}"
+        elif state == "busy":
+            if "首次加载" in text or "下载" in text:
+                text = "加载模型…"
+            elif "静音" in text:
+                text = "自动停止…"
+            elif "转写" in text:
+                text = "转写中…"
+        elif state == "ok":
+            text = text.replace("（", " ").replace("）", "")
+        elif state == "error" and "保存失败" in text:
+            text = "保存失败"
+        t = theme.tokens(self._dark)
+        color = {"error": t["danger"], "ok": t["accent_text"]}.get(state, t["muted"])
+        self.compact_status.setStyleSheet(f"color: {color}; font-size: 12px;")
+        self.compact_status.setText(text)
+        self.compact_status.setVisible(True)
+        if state == "ok":
+            self._compact_status_timer.start(3200)
+        else:
+            self._compact_status_timer.stop()
 
     # ---- 日期 ----
     @staticmethod
@@ -439,13 +607,16 @@ class DayView(QWidget):
         if checked:
             if self._thread is not None and self._thread.isRunning():
                 # 上一条还在转写，避免并发覆盖线程引用
-                self.record_btn.setChecked(False)
+                self._sync_record_buttons(False)
                 self._set_status("正在转写上一条，请稍候", "busy")
                 return
             if not self.current_date:
-                self.record_btn.setChecked(False)
+                self._sync_record_buttons(False)
                 return
+            self._sync_record_buttons(True)
             self.record_btn.setText("■ 停止并转录")
+            self.dot_btn.setText("■")
+            self.dot_btn.setToolTip("停止并转录")
             self._set_status("正在录音…", "recording")
             self._get_recorder().start()
             self._rec_started = time.monotonic()
@@ -457,6 +628,7 @@ class DayView(QWidget):
             else:
                 self._set_status("正在转写…", "busy")
             self.record_btn.setEnabled(False)
+            self.dot_btn.setEnabled(False)
             result = self._get_recorder().stop(self._temp_wav())
             if result is None:
                 self._reset_record_btn()
@@ -471,14 +643,26 @@ class DayView(QWidget):
     def _update_rec_ui(self) -> None:
         elapsed = time.monotonic() - self._rec_started
         self._set_status(f"正在录音… {elapsed:.1f}s", "recording")
+        if self.recorder is not None:
+            self.wave.set_level(getattr(self.recorder, "level", 0.0))
         if self._get_recorder().auto_stop():
             self._set_status("检测到静音，自动停止…", "busy")
-            self.record_btn.setChecked(False)
+            self._sync_record_buttons(False)
 
     def _reset_record_btn(self) -> None:
-        self.record_btn.setEnabled(True)
-        self.record_btn.setChecked(False)
+        for b in (self.record_btn, self.dot_btn):
+            b.setEnabled(True)
+        self._sync_record_buttons(False)
         self.record_btn.setText("● 开始录音")
+        self.dot_btn.setText("")
+        self.dot_btn.setToolTip("开始录音")
+
+    def _sync_record_buttons(self, checked: bool) -> None:
+        """同步完整界面录音按钮与紧凑栏红点的选中状态，避免信号回环。"""
+        for b in (self.record_btn, self.dot_btn):
+            b.blockSignals(True)
+            b.setChecked(checked)
+            b.blockSignals(False)
 
     def _start_transcribe(self, wav_path: str, duration: float) -> None:
         thread = TranscribeThread(self.transcriber, wav_path, duration)
@@ -526,6 +710,9 @@ class DayView(QWidget):
             self.empty_state.setVisible(False)
             self.entry_list.setVisible(True)
             self._update_ops_state()
+            if self.compact:
+                for w in self._compact_hidden:
+                    w.setVisible(False)
             return
         entries = self.db.get_entries(self.current_date)
         self.count_label.setText(f"{len(entries)} 条" if entries else "")
@@ -540,6 +727,9 @@ class DayView(QWidget):
             self.entry_list.setItemWidget(item, card)
         self.entry_list.relayout_cards()
         self._update_ops_state()
+        if self.compact:
+            for w in self._compact_hidden:
+                w.setVisible(False)
 
     def _update_ops_state(self) -> None:
         has = self.entry_list.currentItem() is not None

@@ -4,7 +4,7 @@ from __future__ import annotations
 import datetime
 import threading
 
-from PySide6.QtCore import QDate
+from PySide6.QtCore import QDate, QEvent, Qt
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -70,10 +70,15 @@ class MainWindow(QMainWindow):
             language=self.settings["whisper_language"],
         )
         self.dark = bool(self.settings.get("dark_mode", False))
+        self._compact_mode = False
+        self._expanded_geometry = None
+        self._drag_offset = None
+        self._bar_pos = None
 
         # 顶栏
         top_bar = QWidget()
         top_bar.setObjectName("topBar")
+        self.top_bar = top_bar
         top = QHBoxLayout(top_bar)
         top.setContentsMargins(16, 10, 16, 10)
         top.setSpacing(8)
@@ -105,6 +110,7 @@ class MainWindow(QMainWindow):
         # 左：月历 + 统计
         left_panel = QWidget()
         left_panel.setObjectName("panel")
+        self.left_panel = left_panel
         left_panel.setMinimumWidth(340)
         left_panel.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
         left_layout = QVBoxLayout(left_panel)
@@ -135,11 +141,13 @@ class MainWindow(QMainWindow):
         content_layout = QHBoxLayout(content)
         content_layout.setContentsMargins(16, 14, 16, 16)
         content_layout.setSpacing(14)
+        self.content_layout = content_layout
         content_layout.addWidget(left_panel, 0)
         content_layout.addWidget(self.day_view, 1)
 
         page = QWidget()
         page.setObjectName("page")
+        self.page = page
         page_layout = QVBoxLayout(page)
         page_layout.setContentsMargins(0, 0, 0, 0)
         page_layout.setSpacing(0)
@@ -152,6 +160,9 @@ class MainWindow(QMainWindow):
         self.calendar.dateChanged.connect(self.day_view.set_date)
         self.day_view.entryChanged.connect(self._refresh_current_month)
         self.day_view.dateChanged.connect(lambda _d: None)  # 保持引用
+        self.day_view.compactChanged.connect(self._apply_compact_window)
+        self.day_view.close_btn.clicked.connect(self.close)
+        self.day_view.compact_bar.installEventFilter(self)
 
         # 默认选中今天
         today = QDate.currentDate()
@@ -160,7 +171,9 @@ class MainWindow(QMainWindow):
         self._refresh_current_month()
 
         # 恢复紧凑模式
-        self.day_view.apply_compact(bool(self.settings.get("compact_mode", False)))
+        compact = bool(self.settings.get("compact_mode", False))
+        self.day_view.apply_compact(compact)
+        self._apply_compact_window(compact, remember=False)
         if self.dark:
             self.calendar.apply_theme(True)
             self.day_view.apply_theme(True)
@@ -173,6 +186,81 @@ class MainWindow(QMainWindow):
 
         # O5：后台预热 Whisper 模型（低优先级线程，不抢占 UI，启动不卡）
         self._start_preload()
+
+    # ---- 紧凑单行窗口 ----
+    def _apply_compact_window(self, compact: bool, remember: bool = True) -> None:
+        """紧凑模式：整个窗口收成无边框单行小框；否则恢复完整窗口。"""
+        was_visible = self.isVisible()
+        if compact:
+            if remember:
+                self._expanded_geometry = self.geometry()
+            self._compact_mode = True
+            self.top_bar.hide()
+            self.left_panel.hide()
+            self.content_layout.setContentsMargins(0, 0, 0, 0)
+            self.content_layout.setSpacing(0)
+            self.page.setObjectName("pageCompact")
+            theme.repolish(self.page)
+            self.setAttribute(Qt.WA_TranslucentBackground, True)
+            self.setWindowFlags(
+                self.windowFlags() | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+            )
+            self.setMinimumSize(0, 0)
+            self.setMaximumSize(16777215, 16777215)
+            shell = self.day_view.compact_shell
+            shell.ensurePolished()
+            shell.layout().activate()
+            hint = shell.sizeHint()
+            self.setFixedSize(max(hint.width(), 420), hint.height())
+            if remember and self._bar_pos is not None:
+                self.move(self._bar_pos)
+            else:
+                self._place_top_center()
+        else:
+            self._compact_mode = False
+            self.setAttribute(Qt.WA_TranslucentBackground, False)
+            self.setWindowFlags(
+                self.windowFlags() & ~(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+            )
+            self.page.setStyleSheet("")
+            self.page.setObjectName("page")
+            theme.repolish(self.page)
+            self.top_bar.show()
+            self.left_panel.show()
+            self.content_layout.setContentsMargins(16, 14, 16, 16)
+            self.content_layout.setSpacing(14)
+            self.setMaximumSize(16777215, 16777215)
+            self.setMinimumSize(880, 600)
+            if self._expanded_geometry is not None:
+                self.setGeometry(self._expanded_geometry)
+            else:
+                self.resize(1060, 700)
+        if was_visible:
+            self.show()
+
+    def _place_top_center(self) -> None:
+        """把紧凑小框放到屏幕上方中间。"""
+        screen = self.screen() or QApplication.primaryScreen()
+        if screen is None:
+            return
+        avail = screen.availableGeometry()
+        x = avail.left() + (avail.width() - self.width()) // 2
+        y = avail.top() + 32
+        self.move(x, y)
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: ANN001
+        """无边框单行模式下，按住空白处拖动窗口。"""
+        if obj is self.day_view.compact_bar and self._compact_mode:
+            if event.type() == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
+                self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+                return True
+            if event.type() == QEvent.MouseMove and self._drag_offset is not None:
+                self.move(event.globalPosition().toPoint() - self._drag_offset)
+                self._bar_pos = self.pos()
+                return True
+            if event.type() == QEvent.MouseButtonRelease:
+                self._drag_offset = None
+        return super().eventFilter(obj, event)
 
     def _start_preload(self) -> None:
         """后台预热 Whisper 模型；线程设低于正常优先级，避免抢占 UI 导致卡顿。"""

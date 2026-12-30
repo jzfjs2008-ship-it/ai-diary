@@ -24,6 +24,8 @@ class Recorder:
         self._frames: list[np.ndarray] = []
         self._stream: sd.InputStream | None = None
         self.recording = False
+        # 最近一帧的 RMS 音量（0~1），供波形显示
+        self.level = 0.0
         # 静音自动停止：音量低于阈值持续超过 silence_limit 秒则触发
         self.silence_limit = config.SILENCE_AUTO_STOP_SEC
         self.silence_threshold = 0.01
@@ -33,6 +35,7 @@ class Recorder:
         """开始录音。调用前应确保无其他录音进行中。"""
         self._frames = []
         self.recording = True
+        self.level = 0.0
         self._stream = sd.InputStream(
             samplerate=self.sample_rate,
             channels=self.channels,
@@ -47,6 +50,7 @@ class Recorder:
             # 静音检测：音量低于阈值视为静音，更新最近发声时间
             if indata.size:
                 rms = float(np.sqrt(np.mean(indata**2)))
+                self.level = rms
                 if rms >= self.silence_threshold:
                     self._last_sound = time.monotonic()
 

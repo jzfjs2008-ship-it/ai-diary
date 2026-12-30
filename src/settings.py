@@ -15,7 +15,7 @@ _DEFAULTS = {
     "openai_base_url": config.OPENAI_BASE_URL,
     "openai_api_key": config.OPENAI_API_KEY,
     "openai_model": config.OPENAI_MODEL,
-    "compact_mode": False,
+    "compact_mode": True,
     "dark_mode": False,
 }
 

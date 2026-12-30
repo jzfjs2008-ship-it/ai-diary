@@ -63,6 +63,7 @@ def build_qss(t: dict) -> str:
     font-size: 13px;
 }}
 QMainWindow, QDialog, QWidget#page {{ background: {t["bg"]}; color: {t["text"]}; }}
+QWidget#pageCompact {{ background: transparent; color: {t["text"]}; }}
 QWidget {{ color: {t["text"]}; }}
 QLabel {{ background: transparent; }}
 QLabel#appTitle {{ font-size: 16px; font-weight: 700; }}
@@ -87,7 +88,12 @@ QWidget#panel, QWidget#card {{
     border-radius: 10px;
 }}
 QWidget#recCard {{ background: {t["surface2"]}; border: 1px solid {t["border"]}; border-radius: 10px; }}
-QWidget#compactBar {{ background: {t["surface"]}; border: 1px solid {t["border"]}; border-radius: 10px; }}
+QWidget#compactBar {{
+    background: {t["surface"]};
+    border: 1px solid {t["border"]};
+    border-radius: 24px;
+}}
+QWidget#compactBar[recording="true"] {{ border-color: {t["record"]}; }}
 QWidget#entryCard {{ background: transparent; }}
 
 QPushButton {{
@@ -109,6 +115,30 @@ QPushButton#primaryBtn:hover {{ background: {t["accent_hover"]}; border-color: {
 QPushButton#primaryBtn:disabled {{ background: {t["border_strong"]}; border-color: {t["border_strong"]}; color: {t["surface"]}; }}
 QPushButton#ghostBtn {{ background: transparent; border: 1px solid transparent; color: {t["muted"]}; }}
 QPushButton#ghostBtn:hover {{ background: {t["surface2"]}; color: {t["text"]}; border-color: {t["border"]}; }}
+QPushButton#dotRecBtn {{
+    background: {t["record"]};
+    border: none;
+    border-radius: 16px;
+    min-width: 32px; max-width: 32px;
+    min-height: 32px; max-height: 32px;
+    padding: 0;
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 700;
+}}
+QPushButton#dotRecBtn:hover {{ background: {t["record_checked"]}; }}
+QPushButton#dotRecBtn:checked {{ background: {t["record_checked"]}; }}
+QPushButton#dotRecBtn:disabled {{ background: {t["border_strong"]}; }}
+QPushButton#iconBtn {{
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    color: {t["muted"]};
+    padding: 4px 5px;
+    min-width: 22px;
+}}
+QPushButton#iconBtn:hover {{ background: {t["surface2"]}; color: {t["text"]}; border-color: {t["border"]}; }}
+QLabel#compactStatus {{ color: {t["muted"]}; font-size: 12px; }}
 QPushButton#recordBtn {{
     background: {t["record"]}; border: 1px solid {t["record"]}; color: #ffffff; font-weight: 700;
     padding: 8px 18px;
