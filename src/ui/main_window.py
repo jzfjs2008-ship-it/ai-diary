@@ -161,7 +161,6 @@ class MainWindow(QMainWindow):
         self.day_view.entryChanged.connect(self._refresh_current_month)
         self.day_view.dateChanged.connect(lambda _d: None)  # 保持引用
         self.day_view.compactChanged.connect(self._apply_compact_window)
-        self.day_view.close_btn.clicked.connect(self.close)
         self.day_view.compact_bar.installEventFilter(self)
 
         # 默认选中今天
