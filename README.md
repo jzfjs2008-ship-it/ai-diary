@@ -30,6 +30,8 @@ pip install -r requirements.txt
 python -m src.main
 ```
 
+Windows 下想无黑框启动（没有控制台窗口），双击根目录的 `start.vbs` 即可（等价于 `pythonw -m src.main`）。
+
 首次转录自动下载 Whisper `small` 模型（约 460MB），完成后离线可用。默认走国内镜像 `hf-mirror.com`（`src/config.py` 的 `HF_ENDPOINT`，设 `None` 走官方直连），模型缓存到 `data/models/`。
 
 > 若转录报 `metadata_errors`，说明 PyAV 过新：`pip install "av<19"`。
