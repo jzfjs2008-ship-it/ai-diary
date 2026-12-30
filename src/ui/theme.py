@@ -91,7 +91,7 @@ QWidget#recCard {{ background: {t["surface2"]}; border: 1px solid {t["border"]};
 QWidget#compactBar {{
     background: {t["surface"]};
     border: 1px solid {t["border"]};
-    border-radius: 24px;
+    border-radius: 22px;
 }}
 QWidget#compactBar[recording="true"] {{ border-color: {t["record"]}; }}
 QWidget#entryCard {{ background: transparent; }}
@@ -118,12 +118,12 @@ QPushButton#ghostBtn:hover {{ background: {t["surface2"]}; color: {t["text"]}; b
 QPushButton#dotRecBtn {{
     background: {t["record"]};
     border: none;
-    border-radius: 16px;
-    min-width: 32px; max-width: 32px;
-    min-height: 32px; max-height: 32px;
+    border-radius: 15px;
+    min-width: 30px; max-width: 30px;
+    min-height: 30px; max-height: 30px;
     padding: 0;
     color: #ffffff;
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 700;
 }}
 QPushButton#dotRecBtn:hover {{ background: {t["record_checked"]}; }}
@@ -132,10 +132,11 @@ QPushButton#dotRecBtn:disabled {{ background: {t["border_strong"]}; }}
 QPushButton#iconBtn {{
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 8px;
+    border-radius: 15px;
     color: {t["muted"]};
-    padding: 4px 5px;
-    min-width: 22px;
+    padding: 0;
+    min-width: 0;
+    font-size: 14px;
 }}
 QPushButton#iconBtn:hover {{ background: {t["surface2"]}; color: {t["text"]}; border-color: {t["border"]}; }}
 QLabel#compactStatus {{ color: {t["muted"]}; font-size: 12px; }}

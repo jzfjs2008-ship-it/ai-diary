@@ -161,6 +161,7 @@ class MainWindow(QMainWindow):
         self.day_view.entryChanged.connect(self._refresh_current_month)
         self.day_view.dateChanged.connect(lambda _d: None)  # 保持引用
         self.day_view.compactChanged.connect(self._apply_compact_window)
+        self.day_view.compactSizeChanged.connect(self._fit_compact_window)
         self.day_view.compact_bar.installEventFilter(self)
 
         # 默认选中今天
@@ -210,7 +211,7 @@ class MainWindow(QMainWindow):
             shell.ensurePolished()
             shell.layout().activate()
             hint = shell.sizeHint()
-            self.setFixedSize(max(hint.width(), 420), hint.height())
+            self.setFixedSize(max(hint.width(), 200), hint.height())
             if remember and self._bar_pos is not None:
                 self.move(self._bar_pos)
             else:
@@ -236,6 +237,24 @@ class MainWindow(QMainWindow):
                 self.resize(1060, 700)
         if was_visible:
             self.show()
+
+    def _fit_compact_window(self) -> None:
+        """按紧凑小框内容重新计算窗口尺寸（状态文字出现/消失时）。"""
+        if not self._compact_mode:
+            return
+        shell = self.day_view.compact_shell
+        shell.layout().invalidate()
+        shell.layout().activate()
+        hint = shell.sizeHint()
+        old_w = self.width()
+        new_w = max(hint.width(), 200)
+        new_h = hint.height()
+        if new_w == old_w and new_h == self.height():
+            return
+        self.setFixedSize(new_w, new_h)
+        # 以中心为锚点缩放，保持在原位置附近
+        self.move(self.x() - (new_w - old_w) // 2, self.y())
+        self._bar_pos = self.pos()
 
     def _place_top_center(self) -> None:
         """把紧凑小框放到屏幕上方中间。"""

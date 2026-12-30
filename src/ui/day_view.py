@@ -173,9 +173,7 @@ class WaveformBox(QWidget):
     def __init__(self, dark: bool = False, parent=None) -> None:  # noqa: ANN001
         super().__init__(parent)
         self.setObjectName("waveBox")
-        self.setFixedHeight(30)
-        self.setMinimumWidth(100)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setFixedSize(100, 28)
         self._dark = dark
         self._state = "idle"
         self._level = 0.0
@@ -258,6 +256,7 @@ class DayView(QWidget):
     entryChanged = Signal()  # 当日记录有增删改
     dateChanged = Signal(str)  # 当前显示的日期变化
     compactChanged = Signal(bool)  # 紧凑模式切换
+    compactSizeChanged = Signal()  # 紧凑小框内容宽度变化
 
     def __init__(self, db: Database, transcriber: Transcriber, parent=None) -> None:  # noqa: ANN001
         super().__init__(parent)
@@ -442,11 +441,11 @@ class DayView(QWidget):
         self.compact_shell = QWidget()
         self.compact_shell.setObjectName("compactShell")
         shell_layout = QVBoxLayout(self.compact_shell)
-        shell_layout.setContentsMargins(16, 16, 16, 16)
+        shell_layout.setContentsMargins(14, 14, 14, 14)
         shell_layout.setSpacing(0)
         self.compact_bar = QWidget()
         self.compact_bar.setObjectName("compactBar")
-        self.compact_bar.setFixedHeight(48)
+        self.compact_bar.setFixedHeight(44)
         cb = QHBoxLayout(self.compact_bar)
         cb.setContentsMargins(8, 8, 8, 8)
         cb.setSpacing(8)
@@ -455,6 +454,7 @@ class DayView(QWidget):
         self.dot_btn.setCheckable(True)
         self.dot_btn.setToolTip("开始录音")
         self.dot_btn.toggled.connect(self._on_record_toggled)
+        self.dot_btn.setFixedSize(30, 30)
         self.wave = WaveformBox()
         self.compact_status = QLabel("")
         self.compact_status.setObjectName("compactStatus")
@@ -463,8 +463,9 @@ class DayView(QWidget):
         self.expand_btn.setObjectName("iconBtn")
         self.expand_btn.setToolTip("展开完整界面")
         self.expand_btn.clicked.connect(lambda: self.compact_btn.click())
+        self.expand_btn.setFixedSize(30, 30)
         cb.addWidget(self.dot_btn)
-        cb.addWidget(self.wave, 1)
+        cb.addWidget(self.wave)
         cb.addWidget(self.compact_status)
         cb.addWidget(self.expand_btn)
         shell_layout.addWidget(self.compact_bar)
@@ -472,8 +473,8 @@ class DayView(QWidget):
         root.addWidget(self.compact_shell)
 
         shadow = QGraphicsDropShadowEffect(self.compact_bar)
-        shadow.setBlurRadius(26)
-        shadow.setOffset(0, 6)
+        shadow.setBlurRadius(22)
+        shadow.setOffset(0, 5)
         shadow.setColor(QColor(0, 0, 0, 70))
         self.compact_bar.setGraphicsEffect(shadow)
         self._compact_shadow = shadow
@@ -545,7 +546,10 @@ class DayView(QWidget):
             self.compact_bar.setProperty("recording", "true" if recording else "false")
             theme.repolish(self.compact_bar)
         if state == "idle":
+            was_visible = self.compact_status.isVisible()
             self.compact_status.setVisible(False)
+            if was_visible:
+                self.compactSizeChanged.emit()
             return
         if recording:
             elapsed = max(0.0, time.monotonic() - self._rec_started)
@@ -564,8 +568,11 @@ class DayView(QWidget):
         t = theme.tokens(self._dark)
         color = {"error": t["danger"], "ok": t["accent_text"]}.get(state, t["muted"])
         self.compact_status.setStyleSheet(f"color: {color}; font-size: 12px;")
+        changed = not self.compact_status.isVisible() or self.compact_status.text() != text
         self.compact_status.setText(text)
         self.compact_status.setVisible(True)
+        if changed:
+            self.compactSizeChanged.emit()
         if state == "ok":
             self._compact_status_timer.start(3200)
         else:
