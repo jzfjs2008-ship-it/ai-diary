@@ -13,7 +13,6 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
-    QGraphicsDropShadowEffect,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -340,7 +339,7 @@ class DayView(QWidget):
         self.rec_status.setObjectName("muted")
         sw.addWidget(self.status_dot)
         sw.addWidget(self.rec_status)
-        self.rec_hint = QLabel("静音约 2 秒自动停止")
+        self.rec_hint = QLabel("点击按钮停止录音")
         self.rec_hint.setObjectName("faint")
         self.rec_row.addWidget(self.record_btn)
         self.rec_row.addWidget(self.status_wrap)
@@ -441,7 +440,7 @@ class DayView(QWidget):
         self.compact_shell = QWidget()
         self.compact_shell.setObjectName("compactShell")
         shell_layout = QVBoxLayout(self.compact_shell)
-        shell_layout.setContentsMargins(14, 14, 14, 14)
+        shell_layout.setContentsMargins(0, 0, 0, 0)
         shell_layout.setSpacing(0)
         self.compact_bar = QWidget()
         self.compact_bar.setObjectName("compactBar")
@@ -454,7 +453,7 @@ class DayView(QWidget):
         self.dot_btn.setCheckable(True)
         self.dot_btn.setToolTip("开始录音")
         self.dot_btn.toggled.connect(self._on_record_toggled)
-        self.dot_btn.setFixedSize(30, 30)
+        self.dot_btn.setFixedSize(22, 22)
         self.wave = WaveformBox()
         self.compact_status = QLabel("")
         self.compact_status.setObjectName("compactStatus")
@@ -463,7 +462,7 @@ class DayView(QWidget):
         self.expand_btn.setObjectName("iconBtn")
         self.expand_btn.setToolTip("展开完整界面")
         self.expand_btn.clicked.connect(lambda: self.compact_btn.click())
-        self.expand_btn.setFixedSize(30, 30)
+        self.expand_btn.setFixedSize(26, 26)
         cb.addWidget(self.dot_btn)
         cb.addWidget(self.wave)
         cb.addWidget(self.compact_status)
@@ -471,13 +470,6 @@ class DayView(QWidget):
         shell_layout.addWidget(self.compact_bar)
         self.compact_shell.setVisible(False)
         root.addWidget(self.compact_shell)
-
-        shadow = QGraphicsDropShadowEffect(self.compact_bar)
-        shadow.setBlurRadius(22)
-        shadow.setOffset(0, 5)
-        shadow.setColor(QColor(0, 0, 0, 70))
-        self.compact_bar.setGraphicsEffect(shadow)
-        self._compact_shadow = shadow
 
         # 紧凑模式时隐藏的控件
         self._compact_hidden = [
@@ -495,7 +487,6 @@ class DayView(QWidget):
     def apply_theme(self, dark: bool) -> None:
         self._dark = dark
         self.wave.apply_theme(dark)
-        self._compact_shadow.setColor(QColor(0, 0, 0, 150 if dark else 70))
         self._refresh_list()
 
     # ---- 紧凑模式 ----
@@ -648,9 +639,6 @@ class DayView(QWidget):
         self._set_status(f"正在录音… {elapsed:.1f}s", "recording")
         if self.recorder is not None:
             self.wave.set_level(getattr(self.recorder, "level", 0.0))
-        if self._get_recorder().auto_stop():
-            self._set_status("检测到静音，自动停止…", "busy")
-            self._sync_record_buttons(False)
 
     def _reset_record_btn(self) -> None:
         for b in (self.record_btn, self.dot_btn):

@@ -26,6 +26,8 @@ LIGHT = {
     "danger_soft": "#fdecec",
     "record": "#e5484d",
     "record_checked": "#b4232b",
+    "dot_idle": "#3d454e",
+    "dot_idle_hover": "#2a3138",
     "selection": "#d9f0ea",
     "calendar_other": "#b3bcc8",
 }
@@ -48,6 +50,8 @@ DARK = {
     "danger_soft": "#3a1d21",
     "record": "#e5484d",
     "record_checked": "#9e1f27",
+    "dot_idle": "#5b6675",
+    "dot_idle_hover": "#6e7a8a",
     "selection": "#173c34",
     "calendar_other": "#4b5666",
 }
@@ -116,27 +120,27 @@ QPushButton#primaryBtn:disabled {{ background: {t["border_strong"]}; border-colo
 QPushButton#ghostBtn {{ background: transparent; border: 1px solid transparent; color: {t["muted"]}; }}
 QPushButton#ghostBtn:hover {{ background: {t["surface2"]}; color: {t["text"]}; border-color: {t["border"]}; }}
 QPushButton#dotRecBtn {{
-    background: {t["record"]};
+    background: {t["dot_idle"]};
     border: none;
-    border-radius: 15px;
-    min-width: 30px; max-width: 30px;
-    min-height: 30px; max-height: 30px;
+    border-radius: 11px;
+    min-width: 22px; max-width: 22px;
+    min-height: 22px; max-height: 22px;
     padding: 0;
     color: #ffffff;
-    font-size: 11px;
+    font-size: 9px;
     font-weight: 700;
 }}
-QPushButton#dotRecBtn:hover {{ background: {t["record_checked"]}; }}
-QPushButton#dotRecBtn:checked {{ background: {t["record_checked"]}; }}
+QPushButton#dotRecBtn:hover {{ background: {t["dot_idle_hover"]}; }}
+QPushButton#dotRecBtn:checked {{ background: {t["record"]}; }}
 QPushButton#dotRecBtn:disabled {{ background: {t["border_strong"]}; }}
 QPushButton#iconBtn {{
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 15px;
+    border-radius: 13px;
     color: {t["muted"]};
     padding: 0;
     min-width: 0;
-    font-size: 14px;
+    font-size: 13px;
 }}
 QPushButton#iconBtn:hover {{ background: {t["surface2"]}; color: {t["text"]}; border-color: {t["border"]}; }}
 QLabel#compactStatus {{ color: {t["muted"]}; font-size: 12px; }}
